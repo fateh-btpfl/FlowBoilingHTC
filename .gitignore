@@ -1,0 +1,25 @@
+# --- data must never be committed ---
+*.xlsx
+*.xls
+*.csv
+*.parquet
+*.mat
+RawData/
+data/
+
+# python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+
+# os / editor
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# keep the example feature vector (explicitly re-included, synthetic, no real data)
+!example_features.json
