@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowBoilingHTC — Cryogenic HTC Predictor</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#ffffff; --ink:#1a2332; --muted:#5b6b7f;
+    --accent:#0b5fa5; --accent-ink:#ffffff; --line:#dde4ec;
+    --ok:#0a7d4f; --warn-bg:#fff7e6; --warn-line:#e6b800; --warn-ink:#7a5c00;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#10161f; --card:#1a222e; --ink:#e8edf4; --muted:#9db0c4;
+      --accent:#4da3e0; --accent-ink:#0b1524; --line:#2b3646;
+      --warn-bg:#332b10; --warn-line:#b39400; --warn-ink:#e6cf66; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:880px;margin:0 auto;padding:28px 16px 60px}
+  header h1{font-size:1.45rem;margin:0 0 2px}
+  header p{margin:0 0 22px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+  .card h2{font-size:1.0rem;margin:0 0 14px;color:var(--muted);
+    text-transform:uppercase;letter-spacing:.06em}
+  label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 3px}
+  label b{color:var(--ink);font-weight:600}
+  input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;
+    background:var(--bg);color:var(--ink);font-size:.95rem}
+  input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  button{margin-top:18px;width:100%;padding:11px;border:0;border-radius:8px;
+    background:var(--accent);color:var(--accent-ink);font-size:1rem;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.55;cursor:wait}
+  .result-num{font-size:2.1rem;font-weight:700;margin:4px 0 0}
+  .result-sub{color:var(--muted);font-size:.9rem}
+  .placeholder{color:var(--muted);font-style:italic}
+  .warn{background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-ink);
+    border-radius:8px;padding:10px 12px;font-size:.85rem;margin-top:12px}
+  .error{color:#b3261e;font-size:.9rem;margin-top:12px}
+  details{margin-top:16px}
+  summary{cursor:pointer;color:var(--muted);font-size:.88rem}
+  table{width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px}
+  td{padding:3px 6px;border-bottom:1px solid var(--line)}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  footer{margin-top:26px;color:var(--muted);font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>FlowBoilingHTC</h1>
+    <p>Cryogenic flow-boiling heat transfer coefficient — pure-ML Deep Ensemble (CryoPAI, PU-BTPFL)</p>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Operating conditions</h2>
+      <form id="f">
+        <div class="row2">
+          <div>
+            <label for="fluid"><b>Fluid</b></label>
+            <select id="fluid">
+              <option value="Nitrogen" selected>Nitrogen (LN2)</option>
+              <option value="Helium">Helium (LHe)</option>
+              <option value="Argon">Argon (LAr)</option>
+              <option value="Methane">Methane (LCH4)</option>
+              <option value="Neon">Neon (LNe)</option>
+              <option value="Hydrogen">Hydrogen (LH2)</option>
+            </select>
+          </div>
+          <div>
+            <label for="orientation"><b>Orientation</b></label>
+            <select id="orientation">
+              <option value="vertical-up" selected>Vertical up</option>
+              <option value="45-up">45&deg; up</option>
+              <option value="horizontal">Horizontal</option>
+              <option value="45-down">45&deg; down</option>
+              <option value="vertical-down">Vertical down</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="gravity"><b>Gravity</b></label>
+            <select id="gravity">
+              <option value="earth" selected>Earth (9.81 m/s&sup2;)</option>
+              <option value="microgravity">Microgravity (&mu;g)</option>
+              <option value="custom">Custom&hellip;</option>
+            </select>
+          </div>
+          <div id="gcustom" style="display:none">
+            <label for="gval"><b>g</b> [m/s&sup2;]</label>
+            <input id="gval" type="number" step="any" value="9.81">
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="G"><b>Mass flux G</b> [kg/m&sup2;s]</label>
+            <input id="G" type="number" step="any" value="500" required>
+          </div>
+          <div>
+            <label for="q"><b>Heat flux q&Prime;</b> [kW/m&sup2;]</label>
+            <input id="q" type="number" step="any" value="20" required>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="P"><b>Pressure P</b> [kPa]</label>
+            <input id="P" type="number" step="any" value="400" required>
+          </div>
+          <div>
+            <label for="Tsc"><b>Inlet subcooling &Delta;T<sub>sc</sub></b> [K]</label>
+            <input id="Tsc" type="number" step="any" value="2">
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="xe"><b>Quality x<sub>e</sub></b> [-]</label>
+            <input id="xe" type="number" step="any" value="0.05" min="-0.5" max="1">
+          </div>
+          <div>
+            <label for="D"><b>Tube diameter D</b> [mm]</label>
+            <input id="D" type="number" step="any" value="8.5" required>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="L"><b>Heated length L</b> [mm]</label>
+            <input id="L" type="number" step="any" value="680" required>
+          </div>
+          <div></div>
+        </div>
+
+        <button id="go" type="submit">Predict HTC</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Prediction</h2>
+      <div id="out">
+        <p class="placeholder">Enter conditions and press Predict.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Deep Ensemble (5 probabilistic neural networks) trained on a consolidated
+    six-cryogen database. Properties via CoolProp. Research tool — not for
+    safety-critical design. <a href="https://github.com/fateh-btpfl/FlowBoilingHTC">Model &amp; code</a>.
+  </footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+$('gravity').addEventListener('change', () =>
+  $('gcustom').style.display = $('gravity').value === 'custom' ? 'block' : 'none');
+
+$('f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const btn = $('go'); btn.disabled = true; btn.textContent = 'Predicting…';
+  const gravity = $('gravity').value === 'custom' ? parseFloat($('gval').value) : $('gravity').value;
+  const body = {
+    fluid: $('fluid').value,
+    orientation: $('orientation').value,
+    gravity,
+    G: parseFloat($('G').value),
+    q: parseFloat($('q').value) * 1000,      // kW/m2 -> W/m2
+    P_kpa: parseFloat($('P').value),
+    D_mm: parseFloat($('D').value),
+    L_mm: parseFloat($('L').value),
+    xe: parseFloat($('xe').value || 0),
+    Tsc: parseFloat($('Tsc').value || 0),
+  };
+  try {
+    const r = await fetch('/api/predict', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail ? JSON.stringify(d.detail) : r.statusText);
+    const kw = v => (v / 1000).toFixed(2);
+    let html = `
+      <div class="result-num">${kw(d.HTC)} kW/m&sup2;K</div>
+      <div class="result-sub">95% interval: ${kw(d.HTC_lower95)} &ndash; ${kw(d.HTC_upper95)} kW/m&sup2;K
+        &nbsp;(${d.HTC.toFixed(0)} W/m&sup2;K)</div>
+      <div class="result-sub">T<sub>sat</sub> at P: ${d.T_sat_K} K</div>`;
+    (d.warnings || []).forEach(w => html += `<div class="warn">&#9888; ${w}</div>`);
+    html += `<details><summary>Dimensionless groups sent to the model</summary><table>` +
+      Object.entries(d.features).map(([k,v]) =>
+        `<tr><td>${k}</td><td>${Number(v).toPrecision(5)}</td></tr>`).join('') +
+      `</table></details>`;
+    $('out').innerHTML = html;
+  } catch (e) {
+    $('out').innerHTML = `<p class="error">Request failed: ${e.message}</p>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Predict HTC';
+  }
+});
+</script>
+</body>
+</html>

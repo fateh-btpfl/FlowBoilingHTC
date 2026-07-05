@@ -1,0 +1,7 @@
+# Web app (API + frontend) dependencies — TensorFlow NOT required:
+# predict.py uses its NumPy inference engine on the server.
+fastapi>=0.110
+uvicorn[standard]>=0.27
+numpy>=1.23
+scikit-learn>=1.2
+CoolProp>=6.4

@@ -24,12 +24,18 @@ import numpy as np
 
 try:
     import tensorflow as tf
-except ImportError as e:  # pragma: no cover
-    raise ImportError("TensorFlow is required for inference. `pip install -r requirements.txt`") from e
+    _HAS_TF = True
+except ImportError:
+    _HAS_TF = False  # NumPy fallback engine is used (identical math, no TF needed)
 
 
 class HTCModel:
-    def __init__(self, pkl_path="denn_htc_pure.pkl"):
+    def __init__(self, pkl_path="denn_htc_pure.pkl", backend="auto"):
+        """backend: 'auto' (TF if installed, else NumPy), 'tf', or 'numpy'.
+
+        The NumPy engine reproduces the Keras forward pass exactly
+        (Dense/tanh chains), so servers can skip the TensorFlow dependency.
+        """
         with open(pkl_path, "rb") as f:
             b = pickle.load(f)
         self.bundle = b
@@ -41,7 +47,15 @@ class HTCModel:
         self.ohe_cols = b["ohe_cols"]
         self.n_cont = b["n_cont"]
         self.fluids = b["fluids"]
-        self._members = [self._rebuild(w) for w in b["weights"]]
+        if backend == "auto":
+            backend = "tf" if _HAS_TF else "numpy"
+        if backend == "tf" and not _HAS_TF:
+            raise ImportError("TensorFlow not installed; use backend='numpy'")
+        self.backend = backend
+        if backend == "tf":
+            self._members = [self._rebuild(w) for w in b["weights"]]
+        else:
+            self._weights = b["weights"]  # list of [W1,b1,...,Wout,bout] per member
 
     def _rebuild(self, weights):
         a = self.arch
@@ -53,6 +67,15 @@ class HTCModel:
         m = tf.keras.Model(inp, out)
         m.set_weights(weights)
         return m
+
+    @staticmethod
+    def _forward_numpy(weights, X):
+        """Keras-equivalent forward pass: tanh hidden layers, linear head."""
+        z = X.astype(np.float32)
+        n_pairs = len(weights) // 2
+        for i in range(n_pairs - 1):
+            z = np.tanh(z @ weights[2 * i] + weights[2 * i + 1])
+        return z @ weights[-2] + weights[-1]  # (N, 2) = [mu, log_var]
 
     # ---- input handling -----------------------------------------------------
     def _to_matrix(self, features):
@@ -86,8 +109,11 @@ class HTCModel:
         """Return dict of arrays: HTC (mean) and 95% interval [lower, upper]."""
         X = self._scale(self._to_matrix(features))
         mus, logvars = [], []
-        for m in self._members:
-            p = m.predict(X, verbose=0)
+        if self.backend == "tf":
+            preds = [m.predict(X, verbose=0) for m in self._members]
+        else:
+            preds = [self._forward_numpy(w, X) for w in self._weights]
+        for p in preds:
             mus.append(p[:, 0])
             logvars.append(p[:, 1])
         mus = np.stack(mus)            # (M, N) in scaled space

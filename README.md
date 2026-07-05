@@ -73,6 +73,45 @@ this build are embedded in the pickle: `model.bundle['metadata']`. The pure Deep
 Ensemble is the most accurate purely data-driven model in the study and
 outperforms the best available physical correlation by a wide margin.
 
+## Web app (API + frontend)
+
+`app/` contains a FastAPI service that accepts **raw experimental parameters**
+(fluid, orientation, gravity, G, q", P, D, L, x_e, ΔT_sc), converts them to the
+26 dimensionless groups through a CoolProp property layer (`app/features.py`,
+a validated port of the study's REFPROP pipeline), and returns the predicted
+HTC with a 95% uncertainty interval. A minimal single-page frontend is served
+at `/`.
+
+```bash
+pip install -r requirements-app.txt          # no TensorFlow needed (NumPy engine)
+uvicorn app.main:app --reload                # open http://127.0.0.1:8000
+```
+
+API:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/predict -H 'Content-Type: application/json' -d '{
+  "fluid": "Nitrogen", "orientation": "vertical-up", "gravity": "earth",
+  "G": 500, "q": 20000, "P_kpa": 400, "D_mm": 8.5, "L_mm": 680,
+  "xe": 0.05, "Tsc": 2.0
+}'
+```
+
+Responses include the computed dimensionless groups and warnings when the
+request falls outside the training envelope (or for neon away from 150 kPa,
+where its transport properties are anchored).
+
+**Hosting:** `render.yaml` deploys this as a free web service on
+[Render](https://render.com) (New → Blueprint → point at this repo). Any host
+that can run `uvicorn app.main:app` works; the NumPy inference engine keeps the
+footprint small enough for free tiers.
+
+**Property layer note:** training features were generated with NIST REFPROP;
+the app uses CoolProp (redistributable). Agreement is within ~1% across the
+training envelope. CoolProp has no neon transport model, so neon viscosity and
+conductivity are pinned to REFPROP-derived values at 150 kPa (the pressure of
+all neon training data).
+
 ## Notes
 
 - The pickle stores raw weight arrays (NumPy) rather than a serialized Keras
