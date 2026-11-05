@@ -73,6 +73,35 @@ this build are embedded in the pickle: `model.bundle['metadata']`. The pure Deep
 Ensemble is the most accurate purely data-driven model in the study and
 outperforms the best available physical correlation by a wide margin.
 
+## Uncertainty calibration (95% interval)
+
+Empirical coverage and mean relative width, (upper - lower) / measured, of the
+95% interval returned by this model on the same held-out test set (N = 1426):
+
+| Subset | N | Coverage (%) | Mean rel. width (%) | MAPE (%) |
+|--------|---|--------------|---------------------|----------|
+| All | 1426 | 91.2 | 47.6 | 10.4 |
+| Earth gravity | 1380 | 90.9 | 45.2 | 10.0 |
+| Microgravity (LN2) | 46 | 100.0 | 118.3 | 24.6 |
+| Nitrogen | 1254 | 91.2 | 40.6 | 9.4 |
+| Helium | 106 | 89.6 | 106.8 | 20.5 |
+| Argon | 23 | 100.0 | 53.2 | 7.5 |
+| Methane | 23 | 91.3 | 25.5 | 7.8 |
+| Hydrogen | 15 | 80.0 | 251.5 | 39.9 |
+| Neon | 5 | 100.0 | 22.0 | 4.8 |
+
+The intervals slightly under-cover the nominal 95% (about 91% overall), so read
+them as approximate. They widen where the model is least accurate (LH2, LHe,
+microgravity) rather than collapsing there. Microgravity coverage is complete
+only because the intervals are wide, and it rests on 46 points.
+
+To compute the same table on your own data (a CSV with the 32 input columns,
+measured `HTC`, and optionally `Fluid` and `Gravity` in m/s²):
+
+```bash
+python calibrate_intervals.py my_data.csv --out calibration.csv
+```
+
 ## Web app (API + frontend)
 
 `app/` contains a FastAPI service that accepts **raw experimental parameters**
