@@ -53,13 +53,19 @@
 <div class="wrap">
   <header>
     <h1>FlowBoilingHTC</h1>
-    <p>Cryogenic flow-boiling heat transfer coefficient — pure-ML Deep Ensemble (CryoPAI, PU-BTPFL)</p>
+    <p>Cryogenic flow-boiling heat transfer coefficient, Deep Ensemble models (CryoPAI, PU-BTPFL)</p>
   </header>
 
   <div class="grid">
     <div class="card">
       <h2>Operating conditions</h2>
       <form id="f">
+        <label for="model"><b>Model</b></label>
+        <select id="model">
+          <option value="pure" selected>Pure ML Deep Ensemble (6 cryogens)</option>
+          <option value="residual">Residual on Kim et al. (2024) correlation (5 cryogens, no H2)</option>
+        </select>
+
         <div class="row2">
           <div>
             <label for="fluid"><b>Fluid</b></label>
@@ -69,7 +75,7 @@
               <option value="Argon">Argon (LAr)</option>
               <option value="Methane">Methane (LCH4)</option>
               <option value="Neon">Neon (LNe)</option>
-              <option value="Hydrogen">Hydrogen (LH2)</option>
+              <option value="Hydrogen" id="optH2">Hydrogen (LH2)</option>
             </select>
           </div>
           <div>
@@ -153,8 +159,9 @@
   </div>
 
   <footer>
-    Deep Ensemble (5 probabilistic neural networks) trained on a consolidated
-    six-cryogen database. Properties via CoolProp. Research tool — not for
+    Deep Ensembles (5 probabilistic neural networks each). Pure model: trained on a
+    consolidated six-cryogen database. Residual model: five cryogens (no hydrogen),
+    predicts a correction factor to the Kim et al. (2024) correlation. Properties via CoolProp. Research tool, not for
     safety-critical design. <a href="https://github.com/fateh-btpfl/FlowBoilingHTC">Model &amp; code</a>.
   </footer>
 </div>
@@ -163,12 +170,19 @@
 const $ = id => document.getElementById(id);
 $('gravity').addEventListener('change', () =>
   $('gcustom').style.display = $('gravity').value === 'custom' ? 'block' : 'none');
+// residual model: hydrogen is outside its training data
+$('model').addEventListener('change', () => {
+  const resid = $('model').value === 'residual';
+  $('optH2').disabled = resid;
+  if (resid && $('fluid').value === 'Hydrogen') $('fluid').value = 'Nitrogen';
+});
 
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();
   const btn = $('go'); btn.disabled = true; btn.textContent = 'Predicting…';
   const gravity = $('gravity').value === 'custom' ? parseFloat($('gval').value) : $('gravity').value;
   const body = {
+    model: $('model').value,
     fluid: $('fluid').value,
     orientation: $('orientation').value,
     gravity,
@@ -193,6 +207,9 @@ $('f').addEventListener('submit', async ev => {
       <div class="result-sub">95% interval: ${kw(d.HTC_lower95)} &ndash; ${kw(d.HTC_upper95)} kW/m&sup2;K
         &nbsp;(${d.HTC.toFixed(0)} W/m&sup2;K)</div>
       <div class="result-sub">T<sub>sat</sub> at P: ${d.T_sat_K} K</div>`;
+    if (d.HTC_Kim !== undefined) html += `
+      <div class="result-sub">Kim et al. (2024) correlation: ${kw(d.HTC_Kim)} kW/m&sup2;K
+        &nbsp;(model / correlation = ${(d.HTC / d.HTC_Kim).toFixed(3)})</div>`;
     (d.warnings || []).forEach(w => html += `<div class="warn">&#9888; ${w}</div>`);
     html += `<details><summary>Dimensionless groups sent to the model</summary><table>` +
       Object.entries(d.features).map(([k,v]) =>

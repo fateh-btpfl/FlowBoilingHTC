@@ -139,3 +139,53 @@ def compute_features(
     ft["xe"] = xe
     ft["gge"] = g / G_EARTH  # gravity ratio g/g_e (1.0 Earth, ~1e-4 microgravity)
     return ft, p
+
+
+# ---- residual (Kim-anchored) model ------------------------------------------
+# The five-fluid residual model was trained with two conventions that differ
+# from the pure model's inputs:
+#   * gravity group gge = g_e / g (1 on Earth, about 1e4 in microgravity);
+#   * subcooling: a positive measured Tsc is used as given; otherwise it is the
+#     local liquid subcooling implied by x_e at P (zero for x_e >= 0). The same
+#     value feeds both Ja and the subcooled branch of the Kim correlation.
+RESIDUAL_FLUIDS = ("Nitrogen", "Helium", "Argon", "Methane", "Neon")
+
+
+def subcooling_used(fluid, P_pa, xe, Tsc):
+    """Subcooling [K] as used by the residual model's training pipeline."""
+    if Tsc is not None and Tsc > 0:
+        return float(Tsc)
+    cp_name = FLUIDS[fluid]
+    h_f = PropsSI("H", "P", P_pa, "Q", 0, cp_name)
+    h_g = PropsSI("H", "P", P_pa, "Q", 1, cp_name)
+    T_sat = PropsSI("T", "P", P_pa, "Q", 0, cp_name)
+    h_loc = h_f + min(xe, -1e-6) * (h_g - h_f)
+    T_loc = PropsSI("T", "P", P_pa, "H", h_loc, cp_name)
+    return max(T_sat - T_loc, 0.0)
+
+
+def compute_residual_inputs(fluid, G, q, P_kpa, D_mm, L_mm, xe=0.0, Tsc=0.0,
+                            g=G_EARTH, angle_deg=90.0):
+    """Features and Kim correlation HTC for the residual model.
+
+    Returns (features_dict, properties_dict, HTC_Kim, Tsc_used).
+    """
+    from kim_correlation import MOLAR_MASS, kim_htc
+
+    if fluid not in RESIDUAL_FLUIDS:
+        raise ValueError(
+            f"the residual model covers {list(RESIDUAL_FLUIDS)} only "
+            f"(got '{fluid}'); use the pure model for this fluid"
+        )
+    if min(G, q, P_kpa, D_mm, L_mm) <= 0:
+        raise ValueError("G, q, P, D and L must all be positive")
+    if g <= 0:
+        raise ValueError("g must be positive (use 0.00098 for microgravity)")
+    P = P_kpa * 1000.0
+    tsc = subcooling_used(fluid, P, xe, Tsc)
+    ft, p = compute_features(fluid, G=G, q=q, P_kpa=P_kpa, D_mm=D_mm, L_mm=L_mm,
+                             xe=xe, Tsc=tsc, g=g, angle_deg=angle_deg)
+    ft["gge"] = G_EARTH / g
+    h_kim = kim_htc(p, G=G, q=q, P=P, D=D_mm / 1000.0, xe=xe, Tsc=tsc, g=g,
+                    molar_mass=MOLAR_MASS[fluid])
+    return ft, p, h_kim, tsc

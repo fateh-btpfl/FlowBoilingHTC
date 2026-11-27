@@ -6,6 +6,11 @@ dimensionless groups (CoolProp property layer, see features.py) and returns the
 Deep Ensemble HTC prediction with a 95% uncertainty interval. Also serves the
 static frontend from app/static/.
 
+Two models: "pure" (default; six cryogens) and "residual" (five cryogens, no
+hydrogen), which predicts a log-correction to the Kim et al. (2024) correlation;
+for it the API also computes the correlation value (kim_correlation.py) and
+returns it as HTC_Kim.
+
 Run locally:
     uvicorn app.main:app --reload
 Endpoints:
@@ -28,7 +33,8 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from predict import HTCModel               # noqa: E402
 from app.features import (                 # noqa: E402
-    FLUIDS, ORIENTATIONS, G_EARTH, G_MICRO, NEON_ANCHOR_P_KPA, compute_features,
+    FLUIDS, ORIENTATIONS, G_EARTH, G_MICRO, NEON_ANCHOR_P_KPA, RESIDUAL_FLUIDS,
+    compute_features, compute_residual_inputs,
 )
 
 # ---- model registry (add future models/studies here) ------------------------
@@ -38,7 +44,15 @@ MODEL_REGISTRY = {
         "name": "Deep Ensemble (pure ML) — flow boiling HTC",
         "target": "HTC [W/m2K]",
     },
+    "denn-residual-htc": {
+        "path": REPO_ROOT / "denn_htc_residual.pkl",
+        "name": "Deep Ensemble (residual on Kim et al. 2024 correlation), flow boiling HTC; "
+                "N2, He, Ar, CH4, Ne",
+        "target": "HTC [W/m2K]",
+    },
 }
+# short "model" names accepted by /api/predict -> registry ids
+MODEL_ALIASES = {"pure": "denn-pure-htc", "residual": "denn-residual-htc"}
 _loaded: dict = {}
 
 
@@ -63,6 +77,8 @@ class PredictRequest(BaseModel):
     orientation: str = Field("vertical-up", description=f"one of {sorted(ORIENTATIONS)}")
     gravity: Union[str, float] = Field("earth", description="'earth', 'microgravity', or g in m/s2")
     model_id: str = Field("denn-pure-htc")
+    model: Optional[str] = Field(
+        None, description="'pure' (default, six fluids) or 'residual' (Kim-anchored, no hydrogen)")
 
 
 def _resolve_gravity(gravity) -> float:
@@ -79,7 +95,16 @@ def _resolve_gravity(gravity) -> float:
     return float(gravity)
 
 
-app = FastAPI(title="FlowBoilingHTC API", version="0.1.0")
+def _resolve_model_id(req) -> str:
+    if req.model is None:
+        return req.model_id
+    key = req.model.strip().lower()
+    if key not in MODEL_ALIASES:
+        raise HTTPException(422, f"model must be one of {sorted(MODEL_ALIASES)}")
+    return MODEL_ALIASES[key]
+
+
+app = FastAPI(title="FlowBoilingHTC API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -103,22 +128,43 @@ def predict(req: PredictRequest):
     if req.orientation not in ORIENTATIONS:
         raise HTTPException(422, f"orientation must be one of {sorted(ORIENTATIONS)}")
     g = _resolve_gravity(req.gravity)
-
-    try:
-        feats, props = compute_features(
-            req.fluid, G=req.G, q=req.q, P_kpa=req.P_kpa, D_mm=req.D_mm, L_mm=req.L_mm,
-            xe=req.xe, Tsc=req.Tsc, g=g, angle_deg=ORIENTATIONS[req.orientation],
+    model_id = _resolve_model_id(req)
+    residual = model_id == "denn-residual-htc"
+    if residual and req.fluid not in RESIDUAL_FLUIDS:
+        raise HTTPException(
+            422,
+            f"The residual model covers {', '.join(RESIDUAL_FLUIDS)} only; "
+            f"{req.fluid} is not supported. Use model 'pure' for {req.fluid}.",
         )
-    except ValueError as e:
-        raise HTTPException(422, str(e))
-    except Exception as e:  # CoolProp out-of-range etc.
-        raise HTTPException(422, f"property evaluation failed: {e}")
 
-    model = get_model(req.model_id)
+    if residual:
+        try:
+            feats, props, htc_kim, tsc_used = compute_residual_inputs(
+                req.fluid, G=req.G, q=req.q, P_kpa=req.P_kpa, D_mm=req.D_mm, L_mm=req.L_mm,
+                xe=req.xe, Tsc=req.Tsc, g=g, angle_deg=ORIENTATIONS[req.orientation],
+            )
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except Exception as e:  # CoolProp out-of-range etc.
+            raise HTTPException(422, f"property evaluation failed: {e}")
+        if not (np.isfinite(htc_kim) and htc_kim > 0):
+            raise HTTPException(422, "Kim correlation could not be evaluated for these inputs")
+    else:
+        try:
+            feats, props = compute_features(
+                req.fluid, G=req.G, q=req.q, P_kpa=req.P_kpa, D_mm=req.D_mm, L_mm=req.L_mm,
+                xe=req.xe, Tsc=req.Tsc, g=g, angle_deg=ORIENTATIONS[req.orientation],
+            )
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except Exception as e:  # CoolProp out-of-range etc.
+            raise HTTPException(422, f"property evaluation failed: {e}")
+
+    model = get_model(model_id)
     row = dict(feats)
     row.update({c: 0.0 for c in model.ohe_cols})
     row[f"Fluid_{req.fluid}"] = 1.0
-    out = model.predict(row)
+    out = model.predict(row, htc_kim=htc_kim) if residual else model.predict(row)
 
     # extrapolation check: outside the training min/max range (stored in the pkl)
     warnings = []
@@ -146,8 +192,8 @@ def predict(req: PredictRequest):
             "properties are anchored there. Prediction away from that pressure is unreliable."
         )
 
-    return {
-        "model_id": req.model_id,
+    result = {
+        "model_id": model_id,
         "HTC": round(float(out["HTC"][0]), 1),
         "HTC_lower95": round(float(out["HTC_lower95"][0]), 1),
         "HTC_upper95": round(float(out["HTC_upper95"][0]), 1),
@@ -156,6 +202,11 @@ def predict(req: PredictRequest):
         "features": {k: float(v) for k, v in feats.items()},
         "warnings": warnings,
     }
+    if residual:
+        result["model"] = "residual"
+        result["HTC_Kim"] = round(float(htc_kim), 1)
+        result["Tsc_used_K"] = round(float(tsc_used), 3)
+    return result
 
 
 # static frontend (must be mounted last so /api/* wins)
