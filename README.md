@@ -118,9 +118,11 @@ Gaussian negative log-likelihood loss (each member outputs mean + variance).
 Exact figures for each build are embedded in the bundle:
 `model.bundle['metadata']`.
 
-Both bundles are retrained instances of the paper's models with the published
-recipe and hyperparameters, on the same splits: the residual bundle gives 8.64%
-test MAPE (paper: 8.53%), the pure bundle 10.4% (paper: 10.3%).
+Both bundles are retrained on the paper's splits. The residual bundle is a
+retraining of the paper's tuned residual configuration and gives 8.64% test
+MAPE (paper: 8.53%). The pure bundle was tuned and trained separately: it has
+6 hidden layers × 128 neurons, against 4 × 128 for the benchmark model reported
+in the paper, and gives 10.4% test MAPE (paper: 10.3%).
 
 ## Uncertainty calibration (95% interval)
 
